@@ -51,7 +51,7 @@ if args.legacy_addon:
 env = os.environ.copy()
 
 
-def run(command):
+def run(command, crash_retries=0):
     print('Running:', shlex.join(command), flush=True)
     result = subprocess.run(command, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
     print(result.stdout, flush=True)
@@ -59,12 +59,28 @@ def run(command):
         reason = (signal.Signals(-result.returncode).name if result.returncode < 0
                   else 'exit code %s' % result.returncode)
         print('Godot failed:', reason, flush=True)
+        # A native crash can lose piped stdout; Godot's log file may still hold the crash
+        # handler's backtrace and the last steps before it.
+        log = Path(command[command.index('--log-file') + 1]) if '--log-file' in command else None
+        if log and log.is_file():
+            tail = log.read_text(encoding='utf-8', errors='replace').splitlines()[-80:]
+            print('--- last lines of %s ---' % log, *tail, sep='\n', flush=True)
+        if crash_retries:
+            print('Retrying after crash (%d left)' % crash_retries, flush=True)
+            return run(command, crash_retries - 1)
     if result.returncode or 'SCRIPT ERROR' in result.stdout or 'FAIL:' in result.stdout:
         raise SystemExit(1)
 
 
+# Priming only: the editor writes .godot/ (extension list, class cache, imports) for the
+# --script runs. On a fresh project with the extension, Godot itself crashes if the editor quits
+# within ~20 frames of loading (macOS: always; Windows CI hit it at 60 frames, 0xC0000005), and
+# --import quits too early as well. 600 frames leaves a wide margin; a crash still gets one
+# retry, since the second run finds the project primed. The test scripts below never retry.
+run([args.godot, '--headless', '--log-file', str(project / 'godot.log'), '--path', str(project),
+     '--editor', '--quit-after', '600', '--verbose'], crash_retries=1)
+
 for command in [
-    [args.godot, '--headless', '--log-file', str(project / 'godot.log'), '--path', str(project), '--editor', '--quit-after', '60'],
     [args.godot, '--headless', '--log-file', str(project / 'godot.log'), '--path', str(project), '--script', 'res://tests/native.gd'],
     [args.godot, '--headless', '--log-file', str(project / 'godot.log'), '--path', str(project), '--script', 'res://tests/readonly.gd'],
     *([[args.godot, '--headless', '--log-file', str(project / 'godot.log'), '--path', str(project), '--script', 'res://tests/semantic.gd']] if fixtures.is_dir() else []),
