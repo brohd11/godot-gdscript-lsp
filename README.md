@@ -1,6 +1,6 @@
 # Godot GDScript language service
 
-Optional native parsing and completion support for Godot 4.6. One addon package
+Optional native parsing and completion support for Godot 4.6 and 4.7. One addon package
 contains Windows/Linux x86_64 and universal macOS libraries (macOS 14+).
 Install the release ZIP over the project root. It creates
 `addons/_lib/gdscript_lsp`. There is no editor plugin to enable and no
@@ -61,8 +61,27 @@ opening, and allow the main loop to run:
 var service = ClassDB.instantiate(&"GDScriptLanguageService")
 service.workspace_ready.connect(func(): print("Workspace opened"))
 service.workspace_error.connect(func(message: String): push_error(message))
-service.open_workspace("res://")
+service.open_workspace("res://", {"godot_version": Engine.get_version_info()})
 ```
+
+The addon bundles one reduced Godot API per supported minor version (4.6 and 4.7)
+in `data/`. `open_workspace()` options choose between them:
+
+- `godot_version`: a Dictionary shaped like `Engine.get_version_info()`. The
+  bundled API with the same major.minor is used, whatever the patch release.
+  An unbundled newer minor uses the closest older API (4.8 uses 4.7), and one
+  older than every bundled API uses the oldest. Version-dependent rules, such
+  as which annotations exist, follow this version even on a fallback API.
+  Without it, the project's `config/features` version decides, as in the
+  standalone server.
+- `native_api_dir`: where the bundled files are, by default
+  `res://addons/_lib/gdscript_lsp/data`. A project-generated
+  `res://.godot/addons/gdscript_parser/extension_api.json` takes precedence.
+- `native_api_path`: one explicit API file, used as-is.
+
+`service.gd` passes its own `data/` directory and the running engine's version.
+`native_api_info()` returns `{path, description, target_version}` for the last
+`open_workspace()`.
 
 `is_document_ready(uri)` checks whether semantic queries can use the current
 document revision. It can be false during pending updates or lock contention,
@@ -71,7 +90,8 @@ for semantic reads, retry on a later frame or after `index_updated`.
 
 ## Build
 
-Initialize the pinned `core` and `godot-cpp` submodules:
+Initialize the pinned `core` and `godot-cpp` submodules. `tools/prepare.py` also
+stages every bundled API from the core's `data/` into `gdscript_lsp/data`:
 
 ```sh
 git submodule update --init --recursive

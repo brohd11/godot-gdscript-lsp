@@ -3,6 +3,7 @@
 
 #include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/variant/utility_functions.hpp>
 
 #include <algorithm>
 #include <fstream>
@@ -332,6 +333,7 @@ void GDScriptLanguageService::_bind_methods() {
 		&GDScriptLanguageService::resolve_type, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("resolve_expression", "uri", "line", "utf16_column", "expression"),
 		&GDScriptLanguageService::resolve_expression, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("native_api_info"), &GDScriptLanguageService::native_api_info);
 	ClassDB::bind_method(D_METHOD("_finish_open", "generation", "error"), &GDScriptLanguageService::_finish_open);
 	ClassDB::bind_method(D_METHOD("_finish_update", "generation", "paths"), &GDScriptLanguageService::_finish_update);
 	ADD_SIGNAL(MethodInfo("workspace_ready"));
@@ -361,20 +363,49 @@ Error GDScriptLanguageService::open_workspace(const String &project_root, const 
 	}
 	project_root_ = next_root;
 	if (options.has("configuration")) set_configuration(options["configuration"]);
-	String api = options.get("native_api_path", "res://addons/_lib/gdscript_lsp/data/godot-4.6-extension-api.json");
-	if (api.begins_with("res://")) api = ProjectSettings::get_singleton()->globalize_path(api);
+	// The running engine's version (Engine.get_version_info()) picks the bundled API and the rules'
+	// target version; without it, project.godot's config/features does.
+	std::optional<GodotVersion> godot_version;
+	if (options.has("godot_version") && options["godot_version"].get_type() == Variant::DICTIONARY) {
+		Dictionary info = options["godot_version"];
+		auto number = [&](const char *key) { return static_cast<uint32_t>(std::max<int64_t>(0, int64_t(info.get(key, 0)))); };
+		if (number("major") > 0) godot_version = GodotVersion{number("major"), number("minor"), number("patch")};
+	}
+	std::filesystem::path api_path;
+	std::string api_error;
+	if (options.has("native_api_path")) {
+		String api = options["native_api_path"];
+		if (api.begins_with("res://")) api = ProjectSettings::get_singleton()->globalize_path(api);
+		api_path = to_std(api);
+		native_api_description_ = "using configured API metadata " + to_std(api);
+	} else {
+		String directory = options.get("native_api_dir", "res://addons/_lib/gdscript_lsp/data");
+		if (directory.begins_with("res://")) directory = ProjectSettings::get_singleton()->globalize_path(directory);
+		auto selection = select_native_api(project_root_, {std::filesystem::path(to_std(directory))}, godot_version);
+		api_path = selection.path;
+		native_api_description_ = describe(selection);
+		if (api_path.empty()) api_error = "no Godot API metadata in " + to_std(directory);
+	}
+	native_api_path_ = api_path;
+	UtilityFunctions::print_verbose(to_godot("GDScriptLanguageService: " + native_api_description_));
 	{
 		std::lock_guard lock(queue_mutex_);
 		pending_.clear(); closes_.clear(); refreshes_.clear(); scan_pending_ = false;
 		for (const auto &[uri, doc] : documents_) pending_[uri] = doc->snapshot();
 		configuration_pending_ = true;
 	}
-	index_thread_ = std::jthread([this, root_value = project_root_, api_value = to_std(api), generation = generation_](std::stop_token stop) {
+	index_thread_ = std::jthread([this, root_value = project_root_, api_value = api_path, godot_version, api_error,
+			generation = generation_](std::stop_token stop) {
+		if (!api_error.empty()) {
+			call_deferred("_finish_open", generation, to_godot(api_error));
+			return;
+		}
 		auto disk_stamps = scan_disk_stamps(root_value, stop);
 		++disk_scans_;
 		std::string error;
 		{
 			std::lock_guard semantic_lock(semantic_mutex_);
+			workspace_->set_godot_version(godot_version);
 			workspace_->open(root_value, api_value, &error);
 		}
 		if (stop.stop_requested()) return;
@@ -449,6 +480,16 @@ Error GDScriptLanguageService::open_workspace(const String &project_root, const 
 }
 
 bool GDScriptLanguageService::is_ready() const { return ready_.load(); }
+
+Dictionary GDScriptLanguageService::native_api_info() const {
+	Dictionary result;
+	result["path"] = to_godot(native_api_path_.string());
+	result["description"] = to_godot(native_api_description_);
+	std::lock_guard semantic_lock(semantic_mutex_);
+	auto target = workspace_->target_version();
+	result["target_version"] = target.known() ? to_godot(target.string()) : String();
+	return result;
+}
 
 void GDScriptLanguageService::_finish_open(int64_t generation, const String &error) {
 	if (generation != generation_) return;

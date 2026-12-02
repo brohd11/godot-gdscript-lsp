@@ -35,9 +35,9 @@ def package(version, core, development=False):
             architectures = {struct.unpack_from('>I', binary, 8 + index * stride)[0] for index in range(count)}
             if not {0x01000007, 0x0100000c}.issubset(architectures):
                 raise RuntimeError('Missing Intel or Apple Silicon architecture: ' + name)
-    metadata = core / 'data/godot-4.6-extension-api.json'
-    if not metadata.is_file():
-        raise RuntimeError('Run tools/prepare.py against the migrated core checkout first')
+    metadata = sorted((core / 'data').glob('godot-*-extension-api.json'))
+    if not metadata:
+        raise RuntimeError('No godot-*-extension-api.json in the core checkout: ' + str(core / 'data'))
     commit = subprocess.check_output(['git', '-C', str(core), 'rev-parse', 'HEAD'], text=True).strip()
     dirty = bool(subprocess.check_output(['git', '-C', str(core), 'status', '--porcelain'], text=True).strip())
     if dirty and not development:
@@ -51,7 +51,10 @@ def package(version, core, development=False):
         target = stage / 'addons/_lib/gdscript_lsp'
         shutil.copytree(addon, target, ignore=shutil.ignore_patterns('*.os', '*.lib', '*.exp', '.DS_Store'))
         (target / 'data').mkdir(exist_ok=True)
-        shutil.copy2(metadata, target / 'data' / metadata.name)
+        for stale in (target / 'data').glob('godot-*-extension-api.json'):
+            stale.unlink()
+        for path in metadata:
+            shutil.copy2(path, target / 'data' / path.name)
         for name in ['LICENSE', 'README.md', 'THIRD_PARTY_NOTICES.md']:
             shutil.copy2(ROOT / name, target / name)
         (target / 'package.cfg').write_text('[package]\nversion="%s"\n' % version)

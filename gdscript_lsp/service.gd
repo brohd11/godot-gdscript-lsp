@@ -44,9 +44,12 @@ static func get_instance() -> Node:
 
 func _ready() -> void:
 	native = ClassDB.instantiate(&"GDScriptLanguageService")
-	# Explicit so the native default path never has to match where the addon is installed.
-	var api := SCRIPT_PATH.get_base_dir().path_join("data/godot-4.6-extension-api.json")
-	native.open_workspace(ProjectSettings.globalize_path("res://"), {"native_api_path": api})
+	# Explicit so the native default directory never has to match where the addon is installed.
+	# The running engine's version picks the bundled API for that Godot release.
+	native.open_workspace(ProjectSettings.globalize_path("res://"), {
+		"native_api_dir": SCRIPT_PATH.get_base_dir().path_join("data"),
+		"godot_version": Engine.get_version_info(),
+	})
 	if Engine.is_editor_hint():
 		var filesystem := EditorInterface.get_resource_filesystem()
 		filesystem.resources_reload.connect(_refresh_files)

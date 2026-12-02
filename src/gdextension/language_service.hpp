@@ -53,6 +53,8 @@ public:
 		const godot::String &expression = {}) const;
 	godot::Dictionary resolve_expression(const godot::String &uri, int line, int utf16_column,
 		const godot::String &expression = {}) const;
+	// The API chosen by the last open_workspace: {path, description, target_version}.
+	godot::Dictionary native_api_info() const;
 
 	void _finish_open(int64_t generation, const godot::String &error);
 	void _finish_update(int64_t generation, const godot::PackedStringArray &paths);
@@ -77,6 +79,8 @@ private:
 	std::atomic_uint64_t disk_scans_ = 0, refresh_batches_ = 0;
 	bool scan_pending_ = false;
 	std::filesystem::path project_root_;
+	std::filesystem::path native_api_path_;
+	std::string native_api_description_;
 	std::unordered_map<std::string, godot::Ref<godot::GDScriptLSPDocument>> documents_;
 	mutable std::unordered_map<std::string, godot::Ref<godot::GDScriptLSPDocument>> readonly_documents_;
 	// Distinct from editor versions and the -1 cache sentinel; survives workspace reopen.

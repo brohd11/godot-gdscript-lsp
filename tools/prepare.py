@@ -15,4 +15,12 @@ repo = Path(__file__).resolve().parents[1]
 subprocess.run(['sh', str(core / 'tools/fetch_dependencies.sh'), str(core / '.deps')], check=True)
 data = repo / 'gdscript_lsp/data'
 data.mkdir(parents=True, exist_ok=True)
-shutil.copy2(core / 'data/godot-4.6-extension-api.json', data)
+# Every bundled Godot API; the service picks one by the running engine's version.
+bundled = sorted((core / 'data').glob('godot-*-extension-api.json'))
+if not bundled:
+    raise SystemExit('No godot-*-extension-api.json in %s' % (core / 'data'))
+for stale in data.glob('godot-*-extension-api.json'):
+    if stale.name not in {path.name for path in bundled}:
+        stale.unlink()
+for path in bundled:
+    shutil.copy2(path, data)

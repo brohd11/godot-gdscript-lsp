@@ -19,6 +19,19 @@ func update(source: String, uri := "res://fixture.gd") -> Object:
 	service.update_document(uri, source, revision)
 	return service.document(uri)
 
+# Opens a fresh service and waits for workspace_ready or workspace_error.
+func open_and_wait(options: Dictionary, project := "res://") -> Dictionary:
+	var opened: Object = ClassDB.instantiate(&"GDScriptLanguageService")
+	var state := {"ready": false, "error": ""}
+	opened.workspace_ready.connect(func(): state.ready = true)
+	opened.workspace_error.connect(func(message: String): state.error = message if not message.is_empty() else "error")
+	opened.open_workspace(ProjectSettings.globalize_path(project), options)
+	for attempt in range(500):
+		if state.ready or not state.error.is_empty():
+			break
+		await create_timer(0.01).timeout
+	return {"ready": state.ready and opened.is_ready(), "error": state.error, "api": opened.native_api_info()}
+
 func check_unattached(manager: RefCounted, label: String) -> void:
 	check(not manager.is_attached(), label + " is unattached")
 	check(manager.parser == null, label + " has no parser")
@@ -128,6 +141,24 @@ func _run() -> void:
 	check(failure_state.seen and not failure_state.ready and not failed.is_ready(), "indexing failure is reported without a success signal")
 	check(failed.document("res://failed.gd").parse_script("res://failed.gd")[""].members.has("still_available"), "syntax survives indexing failure")
 	failed = null
+
+	# The running engine's version picks the bundled API (4.6 and 4.7 are staged in data/).
+	var engine: Dictionary = Engine.get_version_info()
+	var own_version := "%d.%d" % [engine.major, engine.minor]
+	var info: Dictionary = await open_and_wait({"godot_version": engine})
+	check(info.ready, "workspace opens on the engine's bundled API: %s" % info)
+	check(String(info.api.description).contains("using bundled Godot %s API" % own_version)
+		and not String(info.api.description).contains("not bundled"), "engine version selects its own API: %s" % info.api)
+	check(String(info.api.target_version).begins_with(own_version + "."), "rules target the engine version: %s" % info.api)
+	info = await open_and_wait({"godot_version": {"major": 4, "minor": 8, "patch": 0}})
+	check(info.ready, "an unbundled engine version still opens: %s" % info)
+	check(String(info.api.description).contains("using bundled Godot 4.7 API (4.8 is not bundled)"),
+		"an unbundled newer version uses the closest older API: %s" % info.api)
+	check(info.api.target_version == "4.8.0", "rules target 4.8 on the 4.7 API: %s" % info.api)
+	# A project without the addon's data/ (the selection also scans the project's own copies).
+	info = await open_and_wait({"native_api_dir": "res://missing-api-dir", "godot_version": engine},
+		"res://tests/fixtures/large_expressions")
+	check(not info.ready and info.error.contains("no Godot API metadata"), "a missing API directory fails: %s" % info)
 
 	var first: Node = Service.get_instance()
 	check(first == Service.get_instance(), "singleton lookup shares one service")
