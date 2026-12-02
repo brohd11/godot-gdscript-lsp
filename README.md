@@ -115,25 +115,24 @@ core checkout. It writes one ZIP and a checksum; `build.json` records the pinned
 core revision. `--development --core /path/to/core` makes an explicitly local-only
 partial package for testing. CI builds all platforms before publishing a tag.
 
-## Migration checkout
+## Updating core
 
-This initial migration changes the core and consumer together. Commit and push
-the shared-core changes first, then update this repository's `core` submodule
-to that commit before committing/releasing the consumer. The ignored `.core-path`
-file selects the sibling working tree during this migration; delete it once the
-submodule is updated to test the release checkout. For example, after committing
-the shared repository's core changes:
+Tag and push the core release first, then point the `core` submodule at the tag,
+restage its API data, rebuild, and test before committing the consumer:
 
 ```sh
-git -C core fetch /path/to/gdscript-lsp HEAD
-git -C core checkout --detach FETCH_HEAD
+git -C core fetch --tags origin
+git -C core checkout vX.Y.Z
+python3 tools/prepare.py
 git add core
 ```
 
-The submodule starts clean at the pre-migration commit; the local override makes
-the uncommitted migration buildable without creating commits for you. AddonLib, SyntaxPlus,
-and Code Completions changes are separate repository changes and should ship
-before removing tree-sitter-gd from an existing installation.
+To build against an uncommitted sibling checkout instead, write its path to the
+ignored `.core-path` file (read by `SConstruct`, `tools/prepare.py` and
+`tests/run.py`). `package.py` ignores it and records the `core` submodule's
+revision, so delete it and rebuild before packaging a release.
+
+## Integration tests
 
 `tests/run.py --legacy-addon /path/to/tree_sitter_gd` additionally compares the
 old full/sparse/bracket projections in an isolated project. The old extension
