@@ -1,6 +1,6 @@
 # Godot GDScript language service
 
-Optional native parsing and completion support for Godot 4.6 and 4.7. One addon package
+Optional native parsing and completion support for Godot 4.6 through 4.8. One addon package
 contains Windows/Linux x86_64 and universal macOS libraries (macOS 14+).
 Install the release ZIP over the project root. It creates
 `addons/_lib/gdscript_lsp`. There is no editor plugin to enable and no
@@ -64,14 +64,14 @@ service.workspace_error.connect(func(message: String): push_error(message))
 service.open_workspace("res://", {"godot_version": Engine.get_version_info()})
 ```
 
-The addon bundles one reduced Godot API per supported minor version (4.6 and 4.7)
+The addon bundles one reduced Godot API per supported minor version (4.6 through 4.8)
 in `data/`. `open_workspace()` options choose between them:
 
 - `godot_version`: a Dictionary shaped like `Engine.get_version_info()`. The
   bundled API with the same major.minor is used, whatever the patch release.
-  An unbundled newer minor uses the closest older API (4.8 uses 4.7), and one
-  older than every bundled API uses the oldest. Version-dependent rules, such
-  as which annotations exist, follow this version even on a fallback API.
+  An unbundled newer minor uses the closest older API, and one older than every
+  bundled API uses the oldest. Version-dependent rules, such as which
+  annotations exist, follow this version even on a fallback API.
   Without it, the project's `config/features` version decides, as in the
   standalone server.
 - `native_api_dir`: where the bundled files are, by default

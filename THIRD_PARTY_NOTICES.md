@@ -3,10 +3,10 @@
 ## Godot Engine
 
 The reduced extension API snapshots in `addons/_lib/gdscript_lsp/data` are generated
-from Godot Engine 4.6.3 and 4.7.2 metadata. Diagnostic messages and rule behavior are tested
-for compatibility with Godot's GDScript analyzer. The strict built-in conversion
-table is a clean C++ adaptation of `Variant::can_convert_strict` from
-`core/variant/variant.cpp`, as used by `modules/gdscript/gdscript_analyzer.cpp`.
+from Godot Engine 4.6.3, 4.7.2, and 4.8.0 metadata. Diagnostic messages and rule
+behavior are tested for compatibility with Godot's GDScript analyzer. The strict
+built-in conversion table is a clean C++ adaptation of `Variant::can_convert_strict`
+from `core/variant/variant.cpp`, as used by `modules/gdscript/gdscript_analyzer.cpp`.
 The reserved identifier table and context-specific declaration errors follow
 Godot 4.6's `GDScriptLanguage::get_reserved_words()` and GDScript parser.
 The `invalid-type` distinction and compatible message forms for value constants

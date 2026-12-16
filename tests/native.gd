@@ -142,7 +142,7 @@ func _run() -> void:
 	check(failed.document("res://failed.gd").parse_script("res://failed.gd")[""].members.has("still_available"), "syntax survives indexing failure")
 	failed = null
 
-	# The running engine's version picks the bundled API (4.6 and 4.7 are staged in data/).
+	# The running engine's version picks its bundled API.
 	var engine: Dictionary = Engine.get_version_info()
 	var own_version := "%d.%d" % [engine.major, engine.minor]
 	var info: Dictionary = await open_and_wait({"godot_version": engine})
@@ -151,10 +151,29 @@ func _run() -> void:
 		and not String(info.api.description).contains("not bundled"), "engine version selects its own API: %s" % info.api)
 	check(String(info.api.target_version).begins_with(own_version + "."), "rules target the engine version: %s" % info.api)
 	info = await open_and_wait({"godot_version": {"major": 4, "minor": 8, "patch": 0}})
+	check(info.ready, "workspace opens on the bundled 4.8 API: %s" % info)
+	check(String(info.api.path).get_file() == "godot-4.8-extension-api.json",
+		"a 4.8 workspace selects the bundled 4.8 API: %s" % info.api)
+	check(String(info.api.target_version).begins_with("4.8."), "rules target 4.8: %s" % info.api)
+
+	# Request the minor after the latest bundled API so new snapshots keep this a fallback case.
+	const api_prefix := "godot-4."
+	const api_suffix := "-extension-api.json"
+	var latest_minor := 0
+	for filename in DirAccess.get_files_at("res://addons/_lib/gdscript_lsp/data"):
+		if filename.begins_with(api_prefix) and filename.ends_with(api_suffix):
+			var minor := filename.trim_prefix(api_prefix).trim_suffix(api_suffix)
+			if minor.is_valid_int():
+				latest_minor = maxi(latest_minor, minor.to_int())
+	var unbundled_minor := latest_minor + 1
+	var fallback_file := "%s%d%s" % [api_prefix, latest_minor, api_suffix]
+	info = await open_and_wait({"godot_version": {"major": 4, "minor": unbundled_minor, "patch": 0}})
 	check(info.ready, "an unbundled engine version still opens: %s" % info)
-	check(String(info.api.description).contains("using bundled Godot 4.7 API (4.8 is not bundled)"),
+	check(String(info.api.path).get_file() == fallback_file
+		and String(info.api.description).contains("(4.%d is not bundled)" % unbundled_minor),
 		"an unbundled newer version uses the closest older API: %s" % info.api)
-	check(info.api.target_version == "4.8.0", "rules target 4.8 on the 4.7 API: %s" % info.api)
+	check(info.api.target_version == "4.%d.0" % unbundled_minor,
+		"rules target the requested version on a fallback API: %s" % info.api)
 	# A project without the addon's data/ (the selection also scans the project's own copies).
 	info = await open_and_wait({"native_api_dir": "res://missing-api-dir", "godot_version": engine},
 		"res://tests/fixtures/large_expressions")
