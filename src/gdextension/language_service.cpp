@@ -207,10 +207,12 @@ std::string GDScriptLanguageService::target_uri(const String &uri) const {
 }
 
 bool GDScriptLanguageService::current(const String &uri) const {
-	if (!ready_ || semantic_busy_) return false;
+	if (!ready_) return false;
 	auto target = target_uri(uri);
 	std::lock_guard queue_lock(queue_mutex_);
-	if (configuration_pending_ || pending_.contains(target) || closes_.contains(target) || refreshes_.contains(target)) return false;
+	// The worker marks a batch busy and takes it off the queue under this same lock.
+	if (semantic_busy_ || configuration_pending_ || pending_.contains(target) || closes_.contains(target) ||
+			refreshes_.contains(target)) return false;
 	auto found = documents_.find(target);
 	return found == documents_.end() || workspace_->document_version(target) == found->second->get_revision();
 }
